@@ -9,9 +9,10 @@ from pathlib import Path
 from typing import Any
 
 from src.lessons import LanguageCode
+from src.paths import DEFAULT_DATA_DIR
 from src.typing_engine import SessionSummary
 
-DEFAULT_PROGRESS_PATH = Path(__file__).resolve().parent.parent / "data" / "progress.json"
+DEFAULT_PROGRESS_PATH = DEFAULT_DATA_DIR / "progress.json"
 
 
 def _empty_state() -> dict[str, Any]:

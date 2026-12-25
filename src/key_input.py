@@ -11,6 +11,49 @@ from PySide6.QtGui import QKeyEvent
 from src.nida_layout import LayerName, get_layer_name
 
 _VK_RMENU = 0xA5
+_PRIMARY_LANG_KHMER = 0x53
+_PRIMARY_LANG_ENGLISH = 0x09
+
+
+def get_active_keyboard_langid() -> int | None:
+    """Return the active Windows LANGID for the current thread, or None off Windows."""
+    if sys.platform != "win32":
+        return None
+    try:
+        user32 = ctypes.windll.user32
+        user32.GetKeyboardLayout.restype = ctypes.c_void_p
+        hkl = user32.GetKeyboardLayout(0)
+        if not hkl:
+            return None
+        return int(hkl) & 0xFFFF
+    except Exception:
+        return None
+
+
+def get_active_keyboard_language() -> str | None:
+    """Return 'kh' for Khmer, 'en' for English, 'other' otherwise, or None off Windows."""
+    langid = get_active_keyboard_langid()
+    if langid is None:
+        return None
+    primary = langid & 0x03FF
+    if primary == _PRIMARY_LANG_KHMER:
+        return "kh"
+    if primary == _PRIMARY_LANG_ENGLISH:
+        return "en"
+    return "other"
+
+
+def describe_os_keyboard(lang_code: str | None = None) -> str:
+    """Short human-readable label for the active OS keyboard layout."""
+    code = get_active_keyboard_language() if lang_code is None else lang_code
+    if code == "kh":
+        return "Khmer (KH)"
+    if code == "en":
+        return "English (EN)"
+    if code == "other":
+        langid = get_active_keyboard_langid()
+        return f"Other (0x{langid:04X})" if langid is not None else "Other"
+    return "Unknown"
 
 
 def is_windows_right_alt_down() -> bool:

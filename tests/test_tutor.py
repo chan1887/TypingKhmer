@@ -186,6 +186,7 @@ class TestTutorWidgetIntegration(unittest.TestCase):
             try:
                 self.assertEqual(win.tutor.language, "kh")
                 win.tutor.set_language("en")
+                win.tutor._os_layout_provider = lambda: "en"
                 self.assertEqual(win.tutor.language, "en")
                 assert win.tutor.session is not None
 
@@ -212,9 +213,9 @@ class TestTutorWidgetIntegration(unittest.TestCase):
             try:
                 self.assertEqual(win.tutor.language, "kh")
                 assert win.tutor.session is not None
-                # Type first word in kh-01 ("សស")
-                win.tutor._submit_attempt("s", "normal")
-                win.tutor._submit_attempt("s", "normal")
+                # Type first word in kh-01 ("ាសដថ")
+                for key_id in ("a", "s", "d", "f"):
+                    win.tutor._submit_attempt(key_id, "normal")
 
                 step = win.tutor.session.current_step
                 assert step is not None
@@ -224,11 +225,11 @@ class TestTutorWidgetIntegration(unittest.TestCase):
                 # Plain Space (ZWSP) must be rejected when a visible space is expected.
                 win.tutor._submit_attempt("space", "normal")
                 self.assertEqual(win.tutor.session.errors, 1)
-                self.assertEqual(win.tutor.session.cursor, 2)
+                self.assertEqual(win.tutor.session.cursor, 4)
 
                 # Shift + Space must advance cleanly.
                 win.tutor._submit_attempt("space", "shift")
-                self.assertEqual(win.tutor.session.cursor, 3)
+                self.assertEqual(win.tutor.session.cursor, 5)
             finally:
                 win.close()
 
@@ -261,12 +262,150 @@ class TestTutorWidgetIntegration(unittest.TestCase):
         from src.lessons import get_lesson_by_id
         from src.typing_engine import TypingSession
 
-        lesson = get_lesson_by_id("kh-12")
+        lesson = get_lesson_by_id("kh-20")
         assert lesson is not None
         session = TypingSession(lesson, zwsp_on_space=True)
         html_out = _build_word_spans_html(session, font_family="Khmer OS Battambang", font_size=24)
         self.assertIn("white-space:nowrap", html_out)
         self.assertNotIn("<br", html_out)
+
+    def test_prompt_color_changes_green_on_correct_and_red_on_wrong(self) -> None:
+        from src.lessons import get_lesson_by_id
+        from src.tutor_widget import _build_word_spans_html
+        from src.typing_engine import TypingSession
+
+        lesson = get_lesson_by_id("kh-01")
+        assert lesson is not None
+        session = TypingSession(lesson, zwsp_on_space=True)
+
+        # Initial active unit ("ា") starts indigo (#e0e7ff).
+        html0 = _build_word_spans_html(session, font_family="Khmer OS Battambang", font_size=24)
+        self.assertIn("#e0e7ff", html0)
+        self.assertNotIn("#fee2e2", html0)
+
+        # Correct first key ("ា") -> "ា" finished green (#15803d), "ស" active indigo (#e0e7ff).
+        session.submit_key("a", "normal")
+        html_ok = _build_word_spans_html(session, font_family="Khmer OS Battambang", font_size=24)
+        self.assertIn("#15803d", html_ok)
+        self.assertIn("#e0e7ff", html_ok)
+        self.assertNotIn("#fee2e2", html_ok)
+
+        # Wrong key -> "ស" turns red (#fee2e2 / #b91c1c).
+        session.submit_key("k", "normal")
+        html_err = _build_word_spans_html(session, font_family="Khmer OS Battambang", font_size=24)
+        self.assertIn("#15803d", html_err)
+        self.assertIn("#fee2e2", html_err)
+        self.assertIn("#b91c1c", html_err)
+
+        # Finish "សដថ" -> red clears and moves forward to space step (green).
+        for key_id in ("s", "d", "f"):
+            session.submit_key(key_id, "normal")
+        html_recovered = _build_word_spans_html(session, font_family="Khmer OS Battambang", font_size=24)
+        self.assertNotIn("#fee2e2", html_recovered)
+        self.assertIn("#15803d", html_recovered)
+        self.assertIn("#dcfce7", html_recovered)
+
+    def test_single_unit_grouping_preserves_khmer_clusters(self) -> None:
+        from src.tutor_widget import _group_steps_into_units
+
+        en_lesson = Lesson("en-u", "en", "T", "T", "", "Learn", 20)
+        en_units = [u[2] for u in _group_steps_into_units(TypingSession(en_lesson))]
+        self.assertEqual(en_units, ["L", "e", "a", "r", "n"])
+
+        kh_lesson = Lesson("kh-u", "kh", "T", "T", "", "សស ខ្មែរ កម្ពុជា ភ្នំពេញ កាំ នេះ", 20)
+        kh_units = [u[2] for u in _group_steps_into_units(TypingSession(kh_lesson, zwsp_on_space=True))]
+        self.assertEqual(
+            kh_units,
+            ["ស", "ស", " ", "ខ្មែ", "រ", " ", "ក", "ម្ពុ", "ជា", " ", "ភ្នំ", "ពេ", "ញ", " ", "កាំ", " ", "នេះ"],
+        )
+
+    def test_onscreen_keyboard_ignores_mouse_clicks(self) -> None:
+        from PySide6.QtCore import QPointF
+        from PySide6.QtGui import QMouseEvent
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ustore = UserStore(Path(tmp))
+            student = ustore.create_user("Dara")
+            win = MainWindow(user_store=ustore, active_user=student)
+            try:
+                assert win.tutor.session is not None
+                s_btn = win.keyboard._buttons["s"]
+                press = QMouseEvent(
+                    QEvent.Type.MouseButtonPress,
+                    QPointF(10, 10),
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.LeftButton,
+                    Qt.KeyboardModifier.NoModifier,
+                )
+                release = QMouseEvent(
+                    QEvent.Type.MouseButtonRelease,
+                    QPointF(10, 10),
+                    Qt.MouseButton.LeftButton,
+                    Qt.MouseButton.NoButton,
+                    Qt.KeyboardModifier.NoModifier,
+                )
+                s_btn.mousePressEvent(press)
+                s_btn.mouseReleaseEvent(release)
+                s_btn.click()
+                win.keyboard._lshift_btn.click()
+                self.assertEqual(win.tutor.session.cursor, 0)
+                self.assertEqual(win.tutor.session.errors, 0)
+                self.assertFalse(win.keyboard._lshift_btn.isCheckable())
+                self.assertFalse(hasattr(win.keyboard, "keyClicked"))
+            finally:
+                win.close()
+
+    def test_os_keyboard_layout_enforcement(self) -> None:
+        from src.tutor_widget import TutorWidget
+
+        current_os = ["en"]
+        with tempfile.TemporaryDirectory() as tmp:
+            store = ProgressStore(Path(tmp) / "p.json")
+            tutor = TutorWidget(
+                progress_store=store,
+                os_layout_provider=lambda: current_os[0],
+            )
+            try:
+                assert tutor.session is not None
+                # Khmer lesson + English OS layout -> warning visible & keypress blocked.
+                self.assertEqual(tutor.language, "kh")
+                self.assertFalse(tutor._layout_warning.isHidden())
+                self.assertIn("Khmer", tutor._layout_warning.text())
+                tutor.keyPressEvent(
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_S, Qt.KeyboardModifier.NoModifier, "s")
+                )
+                self.assertEqual(tutor.session.cursor, 0)
+                self.assertEqual(tutor.session.errors, 0)
+
+                # Switch OS layout to Khmer -> warning hides & keypress succeeds.
+                current_os[0] = "kh"
+                self.assertTrue(tutor.check_os_keyboard_layout())
+                self.assertTrue(tutor._layout_warning.isHidden())
+                tutor.keyPressEvent(
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_A, Qt.KeyboardModifier.NoModifier, "a")
+                )
+                self.assertEqual(tutor.session.cursor, 1)
+
+                # Switch lesson to English while OS is still Khmer -> warning visible & blocked.
+                tutor.set_language("en")
+                assert tutor.session is not None
+                self.assertFalse(tutor._layout_warning.isHidden())
+                self.assertIn("English", tutor._layout_warning.text())
+                tutor.keyPressEvent(
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F, Qt.KeyboardModifier.NoModifier, "f")
+                )
+                self.assertEqual(tutor.session.cursor, 0)
+                self.assertEqual(tutor.session.errors, 0)
+
+                # Switch OS layout back to English -> allowed again.
+                current_os[0] = "en"
+                self.assertTrue(tutor.check_os_keyboard_layout())
+                tutor.keyPressEvent(
+                    QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_F, Qt.KeyboardModifier.NoModifier, "f")
+                )
+                self.assertEqual(tutor.session.cursor, 1)
+            finally:
+                tutor.close()
 
 
 if __name__ == "__main__":

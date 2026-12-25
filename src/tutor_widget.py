@@ -13,12 +13,20 @@ from PySide6.QtWidgets import (
     QLabel,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QTextBrowser,
     QVBoxLayout,
     QWidget,
 )
 
-from src.key_input import event_fallback_char, is_shortcut_chord, layer_from_event
+from src.completion_dialog import LessonCompleteDialog
+from src.key_input import (
+    describe_os_keyboard,
+    event_fallback_char,
+    get_active_keyboard_language,
+    is_shortcut_chord,
+    layer_from_event,
+)
 from src.lessons import (
     FINGER_COLORS,
     LanguageCode,
@@ -45,44 +53,84 @@ def _format_duration(seconds: float) -> str:
     return f"{mins}:{secs:02d}"
 
 
+def _starts_new_khmer_unit(prev_output: str, cur_output: str) -> bool:
+    """Return False when `cur_output` attaches to the previous Khmer cluster.
+
+    Splitting HTML spans mid-cluster breaks HarfBuzz subscript/vowel shaping
+    and produces dotted circles, so attached COENG + consonants, dependent
+    vowels, and combining signs stay inside the same colored unit.
+    """
+    if not prev_output or not cur_output:
+        return True
+    if prev_output.endswith("\u17d2"):
+        # Consonant right after COENG forms a subscript attached to previous base.
+        return False
+    first = ord(cur_output[0])
+    # Dependent vowels (U+17B6..U+17C5), combining signs (U+17C6..U+17D3, U+17DD),
+    # and COENG (U+17D2) attach to the preceding consonant cluster.
+    if (0x17B6 <= first <= 0x17D3) or first == 0x17DD:
+        return False
+    return True
+
+
+def _group_steps_into_units(session: TypingSession) -> list[tuple[int, int, str, bool]]:
+    """Group session steps into `(start_idx, end_idx, text, is_space)`.
+
+    - English: each single character is its own unit.
+    - Khmer: each single shaping cluster (e.g., `ស`, `ខ្មែ`, `រ`, `ម្ពុ`) is its own unit.
+    """
+    steps = session.steps
+    units: list[tuple[int, int, str, bool]] = []
+    i = 0
+    while i < len(steps):
+        step = steps[i]
+        if step.key_id == "space":
+            units.append((i, i + 1, " ", True))
+            i += 1
+            continue
+        if session.language == "en":
+            units.append((i, i + 1, step.output, False))
+            i += 1
+            continue
+        start = i
+        buf = [step.output]
+        i += 1
+        while i < len(steps):
+            nxt = steps[i]
+            if nxt.key_id == "space":
+                break
+            if _starts_new_khmer_unit(buf[-1], nxt.output):
+                break
+            buf.append(nxt.output)
+            i += 1
+        units.append((start, i, "".join(buf), False))
+    return units
+
+
 def _build_word_spans_html(
     session: TypingSession,
     *,
     font_family: str,
     font_size: int,
+    units: list[tuple[int, int, str, bool]] | None = None,
 ) -> str:
-    """Render a single horizontal line of whole space-separated words.
+    """Render a single horizontal line colored per single character/cluster.
 
-    Grouping by whole words prevents splitting a Khmer syllable mid-cluster
-    across HTML tags (preserving HarfBuzz subscript/vowel shaping). Keeping
-    output to one non-wrapping line lets the line slide forward cleanly as
-    the student advances through longer passages.
+    English colors every single character; Khmer colors every single grapheme
+    cluster (e.g. `ស`, `ស`, `ភា`, `សា`, `ខ្មែ`, `រ`) so HarfBuzz shaping stays
+    intact with no dotted circles.
     """
-    steps = session.steps
-    if not steps:
+    tokens = units if units is not None else _group_steps_into_units(session)
+    if not tokens:
         return ""
 
-    # Partition steps into (start_idx, end_idx, text, is_space) tokens.
-    tokens: list[tuple[int, int, str, bool]] = []
-    i = 0
-    while i < len(steps):
-        if steps[i].key_id == "space":
-            tokens.append((i, i + 1, " ", True))
-            i += 1
-        else:
-            start = i
-            buf: list[str] = []
-            while i < len(steps) and steps[i].key_id != "space":
-                buf.append(steps[i].output)
-                i += 1
-            tokens.append((start, i, "".join(buf), False))
-
     cursor = session.cursor
+    has_error = session.last_error_key is not None
     total_chars = sum(len(text) for _, _, text, _ in tokens)
 
-    # Choose which token starts the visible single line.
+    # Choose which unit starts the visible single line (slice ahead so long
+    # passages like Lesson 20 only shape the visible strip on each keypress).
     if session.is_complete:
-        # Show the tail end (or full text if short) when finished.
         if total_chars <= 48:
             visible_tokens = tokens
         else:
@@ -100,12 +148,9 @@ def _build_word_spans_html(
             if start <= cursor < end:
                 active_idx = idx
                 break
-        # Keep 1 previous completed word visible for rhythm when possible.
-        non_space_before = [
-            idx for idx in range(active_idx) if not tokens[idx][3]
-        ]
-        start_idx = non_space_before[-1] if non_space_before else 0
-        visible_tokens = tokens[start_idx:]
+        # Keep up to 3 completed units behind and ~36 units ahead (off-screen past that).
+        start_idx = max(0, active_idx - 3)
+        visible_tokens = tokens[start_idx : start_idx + 40]
 
     parts: list[str] = []
     for start, end, text, is_space in visible_tokens:
@@ -114,10 +159,16 @@ def _build_word_spans_html(
             if end <= cursor:
                 parts.append("&nbsp;")
             elif start <= cursor < end:
-                parts.append(
-                    "<span style='background-color:#d1fae5; color:#065f46; "
-                    "border-radius:4px;'>&nbsp;␣&nbsp;</span>"
-                )
+                if has_error:
+                    parts.append(
+                        "<span style='background-color:#fee2e2; color:#b91c1c; "
+                        "font-weight:700; border-radius:4px;'>&nbsp;␣&nbsp;</span>"
+                    )
+                else:
+                    parts.append(
+                        "<span style='background-color:#dcfce7; color:#166534; "
+                        "font-weight:700; border-radius:4px;'>&nbsp;␣&nbsp;</span>"
+                    )
             else:
                 parts.append("&nbsp;")
             continue
@@ -125,10 +176,21 @@ def _build_word_spans_html(
         if end <= cursor:
             parts.append(f"<span style='color:#15803d;'>{escaped}</span>")
         elif start <= cursor < end:
-            parts.append(
-                "<span style='background-color:#e0e7ff; color:#111827; "
-                f"font-weight:700;'>{escaped}</span>"
-            )
+            if has_error:
+                parts.append(
+                    "<span style='background-color:#fee2e2; color:#b91c1c; "
+                    f"font-weight:700;'>{escaped}</span>"
+                )
+            elif cursor > start:
+                parts.append(
+                    "<span style='background-color:#dcfce7; color:#166534; "
+                    f"font-weight:700;'>{escaped}</span>"
+                )
+            else:
+                parts.append(
+                    "<span style='background-color:#e0e7ff; color:#111827; "
+                    f"font-weight:700;'>{escaped}</span>"
+                )
         else:
             parts.append(f"<span style='color:#64748b;'>{escaped}</span>")
 
@@ -146,8 +208,8 @@ class _StatCard(QFrame):
         super().__init__(parent)
         self.setObjectName("statCard")
         lay = QVBoxLayout(self)
-        lay.setContentsMargins(12, 6, 12, 6)
-        lay.setSpacing(1)
+        lay.setContentsMargins(8, 4, 8, 4)
+        lay.setSpacing(0)
         self._value = QLabel(initial)
         self._value.setObjectName("statValue")
         self._value.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -169,14 +231,19 @@ class TutorWidget(QWidget):
     keyAttempted = Signal(str, bool)  # key_id, correct
     statusMessage = Signal(str)
     lessonCompleted = Signal()
+    osLayoutChanged = Signal(str)
 
     def __init__(
         self,
         progress_store: ProgressStore | None = None,
+        *,
+        os_layout_provider=None,
         parent: QWidget | None = None,
     ) -> None:
         super().__init__(parent)
         self._progress = progress_store or ProgressStore()
+        self._os_layout_provider = os_layout_provider or get_active_keyboard_language
+        self._last_os_layout: str | None = None
         self._language: LanguageCode = "kh"
         self._khmer_font_family = "Khmer OS Battambang"
         self._keycap_font_family = "Khmer OS Battambang"
@@ -184,16 +251,26 @@ class TutorWidget(QWidget):
         self._time_limit_seconds: float | None = None
         self._custom_lesson: Lesson | None = None
         self._session: TypingSession | None = None
+        self._session_units: list[tuple[int, int, str, bool]] = []
+        self._last_prompt_layout: tuple[int, int, bool, int] | None = None
         self._last_summary: SessionSummary | None = None
+        self._completion_dialog: LessonCompleteDialog | None = None
 
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._tick_timer = QTimer(self)
         self._tick_timer.setInterval(150)
         self._tick_timer.timeout.connect(self._on_tick)
 
+        # Poll Windows active keyboard layout so Alt+Shift / Win+Space updates live.
+        self._layout_timer = QTimer(self)
+        self._layout_timer.setInterval(350)
+        self._layout_timer.timeout.connect(self.check_os_keyboard_layout)
+        self._layout_timer.start()
+
         self._build_ui()
         self._populate_lessons()
         self._load_selected_lesson()
+        self.check_os_keyboard_layout()
 
     @property
     def language(self) -> LanguageCode:
@@ -206,11 +283,11 @@ class TutorWidget(QWidget):
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        root.setSpacing(10)
+        root.setSpacing(6)
 
         # Top control strip
         controls = QHBoxLayout()
-        controls.setSpacing(8)
+        controls.setSpacing(6)
 
         self.kh_lang_btn = QPushButton("KH · NiDA")
         self.kh_lang_btn.setCheckable(True)
@@ -228,7 +305,14 @@ class TutorWidget(QWidget):
         controls.addWidget(self.en_lang_btn)
 
         self.lesson_combo = QComboBox()
-        self.lesson_combo.setMinimumWidth(290)
+        self.lesson_combo.setMinimumWidth(160)
+        self.lesson_combo.setMinimumContentsLength(14)
+        self.lesson_combo.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
+        )
+        self.lesson_combo.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         self.lesson_combo.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.lesson_combo.currentIndexChanged.connect(self._on_lesson_index_changed)
         controls.addWidget(self.lesson_combo, stretch=1)
@@ -238,6 +322,7 @@ class TutorWidget(QWidget):
         self.mode_combo.addItem("Full Lesson", None)
         self.mode_combo.addItem("1-Min Sprint", 60.0)
         self.mode_combo.addItem("2-Min Sprint", 120.0)
+        self.mode_combo.addItem("5-Min Test", 300.0)
         self.mode_combo.currentIndexChanged.connect(self._on_timer_mode_changed)
         controls.addWidget(self.mode_combo)
 
@@ -276,20 +361,24 @@ class TutorWidget(QWidget):
         root.addLayout(stats)
 
         # Lesson prompt card (compact single-line prompt strip)
-        prompt_card = QFrame(self)
+        self._prompt_card = QFrame(self)
+        prompt_card = self._prompt_card
         prompt_card.setObjectName("promptCard")
-        prompt_card.setMinimumHeight(184)
+        prompt_card.setMinimumHeight(106)
         prompt_layout = QVBoxLayout(prompt_card)
-        prompt_layout.setContentsMargins(16, 8, 16, 8)
-        prompt_layout.setSpacing(5)
+        prompt_layout.setContentsMargins(12, 5, 12, 5)
+        prompt_layout.setSpacing(3)
 
-        desc_row = QHBoxLayout()
+        # Hidden metadata labels (kept for state/progress tracking without cluttering UI)
+        self._meta_header = QWidget(prompt_card)
+        desc_row = QHBoxLayout(self._meta_header)
+        desc_row.setContentsMargins(0, 0, 0, 0)
         self._lesson_title_label = QLabel()
         self._lesson_title_label.setObjectName("lessonTitle")
         self._lesson_title_label.setWordWrap(False)
         desc_row.addWidget(self._lesson_title_label)
         desc_row.addStretch(1)
-        self._done_pill = QLabel("Done: 0/12")
+        self._done_pill = QLabel("Done: 0/20")
         self._done_pill.setObjectName("donePill")
         desc_row.addWidget(self._done_pill)
         desc_row.addSpacing(8)
@@ -297,12 +386,28 @@ class TutorWidget(QWidget):
         self._goal_label.setObjectName("lessonGoal")
         self._goal_label.setWordWrap(False)
         desc_row.addWidget(self._goal_label)
-        prompt_layout.addLayout(desc_row)
+        self._meta_header.setVisible(False)
+        prompt_layout.addWidget(self._meta_header)
 
         self._lesson_desc_label = QLabel()
         self._lesson_desc_label.setObjectName("lessonDesc")
         self._lesson_desc_label.setWordWrap(False)
+        self._lesson_desc_label.setSizePolicy(
+            QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred
+        )
+        self._lesson_desc_label.setVisible(False)
         prompt_layout.addWidget(self._lesson_desc_label)
+
+        self._layout_warning = QLabel("")
+        self._layout_warning.setObjectName("layoutWarningBanner")
+        self._layout_warning.setWordWrap(True)
+        self._layout_warning.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._layout_warning.setStyleSheet(
+            "background-color: #fef2f2; color: #b91c1c; border: 1px solid #fca5a5; "
+            "border-radius: 6px; padding: 3px 8px; font-size: 11px; font-weight: 700;"
+        )
+        self._layout_warning.setVisible(False)
+        prompt_layout.addWidget(self._layout_warning)
 
         self._prompt_view = QTextBrowser()
         self._prompt_view.setObjectName("promptView")
@@ -312,8 +417,8 @@ class TutorWidget(QWidget):
         self._prompt_view.setLineWrapMode(QTextBrowser.LineWrapMode.NoWrap)
         self._prompt_view.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._prompt_view.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self._prompt_view.document().setDocumentMargin(4)
-        self._prompt_view.setFixedHeight(68)
+        self._prompt_view.document().setDocumentMargin(2)
+        self._prompt_view.setFixedHeight(64)
         prompt_layout.addWidget(self._prompt_view)
 
         # Progress bar
@@ -366,7 +471,7 @@ class TutorWidget(QWidget):
 
         self._result_text = QLabel()
         self._result_text.setObjectName("resultText")
-        self._result_text.setWordWrap(False)
+        self._result_text.setWordWrap(True)
         res_lay.addWidget(self._result_text, stretch=1)
 
         self._retry_btn = QPushButton("Try Again")
@@ -386,8 +491,8 @@ class TutorWidget(QWidget):
     def set_fonts(self, *, editor_font_family: str, keycap_font_family: str, font_size: int) -> None:
         self._khmer_font_family = editor_font_family
         self._keycap_font_family = keycap_font_family
-        self._font_size = max(16, min(40, font_size))
-        badge_font = QFont(self._keycap_font_family, 17, QFont.Weight.Bold)
+        self._font_size = max(16, min(56, font_size))
+        badge_font = QFont(self._keycap_font_family, 18, QFont.Weight.Bold)
         self._next_badge.setFont(badge_font)
         preview_font = QFont(self._khmer_font_family, 12)
         self._typed_preview.setFont(preview_font)
@@ -395,7 +500,18 @@ class TutorWidget(QWidget):
         self.lesson_combo.setFont(ui_kh_font)
         title_kh_font = QFont(self._keycap_font_family, 11, QFont.Weight.Bold)
         self._lesson_title_label.setFont(title_kh_font)
+        self._lesson_desc_label.setFont(ui_kh_font)
+        self._sync_prompt_height()
         self._render_prompt()
+
+    def _effective_prompt_font_size(self) -> int:
+        win = self.window()
+        win_h = win.height() if win is not None else 768
+        if win_h < 680:
+            return min(self._font_size, 22)
+        if win_h < 900:
+            return min(self._font_size, 26)
+        return self._font_size
 
     def set_language(self, language: LanguageCode) -> None:
         if self._language == language and self._custom_lesson is None:
@@ -407,6 +523,7 @@ class TutorWidget(QWidget):
         self.en_lang_btn.setChecked(language == "en")
         self._populate_lessons()
         self._load_selected_lesson()
+        self.check_os_keyboard_layout()
         self.languageChanged.emit(language)
         self.setFocus()
 
@@ -472,6 +589,7 @@ class TutorWidget(QWidget):
             zwsp_on_space=(self._language == "kh"),
             time_limit_seconds=self._time_limit_seconds,
         )
+        self._session_units = _group_steps_into_units(self._session)
         self._last_summary = None
         self._tick_timer.stop()
         self._result_card.setVisible(False)
@@ -493,6 +611,7 @@ class TutorWidget(QWidget):
 
         self._render_prompt()
         self._update_metrics()
+        self._next_badge.setStyleSheet("")
         self._emit_current_target()
 
     def restart_lesson(self) -> None:
@@ -562,7 +681,8 @@ class TutorWidget(QWidget):
             _build_word_spans_html(
                 self._session,
                 font_family=family,
-                font_size=self._font_size,
+                font_size=self._effective_prompt_font_size(),
+                units=self._session_units or None,
             )
         )
         self._progress_bar.setValue(int(self._session.progress_fraction * 1000))
@@ -628,13 +748,25 @@ class TutorWidget(QWidget):
         self.statusMessage.emit(
             f"Finished! {summary.wpm:.1f} WPM, {summary.accuracy:.1f}% accuracy — {_format_stars(summary.stars)}"
         )
+        if self.isVisible():
+            self._show_completion_popup(summary)
 
-    def handle_virtual_key(self, key_id: str, layer: LayerName | None = None) -> None:
-        if self._session is None or self._session.is_complete:
-            return
-        step = self._session.current_step
-        effective_layer: LayerName = layer if layer is not None else (step.layer if step else "normal")
-        self._submit_attempt(key_id, effective_layer)
+    def _show_completion_popup(self, summary: SessionSummary) -> None:
+        if self._completion_dialog is not None:
+            self._completion_dialog.close()
+            self._completion_dialog.deleteLater()
+            self._completion_dialog = None
+        lesson = self._selected_lesson()
+        dlg = LessonCompleteDialog(
+            summary,
+            lesson_title=lesson.title,
+            parent=self.window(),
+        )
+        dlg.tryAgainRequested.connect(self.restart_lesson)
+        dlg.nextLessonRequested.connect(self.next_lesson)
+        self._completion_dialog = dlg
+        # Non-blocking modal open() so animations run smoothly and tests never hang.
+        dlg.open()
 
     def _submit_attempt(self, key_id: str, layer: LayerName) -> None:
         if self._session is None or self._session.is_complete:
@@ -647,6 +779,7 @@ class TutorWidget(QWidget):
         self.keyAttempted.emit(key_id, result.correct)
 
         if result.correct:
+            self._next_badge.setStyleSheet("")
             self._render_prompt()
             self._update_metrics()
             if result.completed:
@@ -654,12 +787,74 @@ class TutorWidget(QWidget):
             else:
                 self._emit_current_target()
         else:
+            self._next_badge.setStyleSheet(
+                "background-color: #dc2626; color: #ffffff; border-radius: 8px; padding: 4px 12px;"
+            )
+            self._render_prompt()
             self._update_metrics()
             expected = result.expected_step
             if expected is not None:
                 self.statusMessage.emit(
-                    f"Try {expected.shortcut_hint()} ({expected.display_output()}) with your {expected.finger_name}"
+                    f"Wrong key! Try {expected.shortcut_hint()} ({expected.display_output()}) with your {expected.finger_name}"
                 )
+
+    def _layout_matches(self) -> bool:
+        os_lang = self._os_layout_provider()
+        if os_lang is None:
+            return True
+        return os_lang == self._language
+
+    def check_os_keyboard_layout(self) -> bool:
+        """Update warning banner when OS keyboard layout mismatches lesson language."""
+        os_lang = self._os_layout_provider()
+        if os_lang != self._last_os_layout:
+            self._last_os_layout = os_lang
+            self.osLayoutChanged.emit(describe_os_keyboard(os_lang))
+
+        if os_lang is None or os_lang == self._language:
+            self._layout_warning.setVisible(False)
+            self._sync_prompt_height()
+            return True
+
+        current_desc = describe_os_keyboard(os_lang)
+        needed_desc = "Khmer (NiDA)" if self._language == "kh" else "English (EN)"
+        self._layout_warning.setText(
+            f"Keyboard is {current_desc} — press Alt + Shift or Win + Space to switch to {needed_desc} to type!"
+        )
+        self._layout_warning.setVisible(True)
+        self._sync_prompt_height()
+        return False
+
+    def _sync_prompt_height(self) -> None:
+        win = self.window()
+        win_h = win.height() if win is not None else 768
+        warn = not self._layout_warning.isHidden()
+        eff_size = self._effective_prompt_font_size()
+        if win_h < 680:
+            prompt_h = 54 if warn else 58
+            badge_pt = 15
+        elif win_h < 900:
+            prompt_h = 62 if warn else 68
+            badge_pt = 16
+        else:
+            prompt_h = max(84, min(140, round(eff_size * 2.9)))
+            badge_pt = 18
+        key = (prompt_h, badge_pt, warn, eff_size)
+        if key == self._last_prompt_layout:
+            return
+        self._last_prompt_layout = key
+        self._prompt_view.setFixedHeight(prompt_h)
+        self._next_badge.setFont(QFont(self._keycap_font_family, badge_pt, QFont.Weight.Bold))
+        guide_overhead = 56 if badge_pt <= 16 else 68
+        warn_extra = 28 if warn else 0
+        self._prompt_card.setMinimumHeight(prompt_h + guide_overhead + warn_extra)
+        if self._session is not None:
+            self._render_prompt()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        super().resizeEvent(event)
+        if hasattr(self, "_prompt_view"):
+            self._sync_prompt_height()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:  # noqa: N802 (Qt override)
         key = event.key()
@@ -668,12 +863,27 @@ class TutorWidget(QWidget):
             event.accept()
             return
 
-        if key in (Qt.Key.Key_Shift, Qt.Key.Key_Alt, Qt.Key.Key_AltGr, Qt.Key.Key_Control):
+        if key in (
+            Qt.Key.Key_Shift,
+            Qt.Key.Key_Alt,
+            Qt.Key.Key_AltGr,
+            Qt.Key.Key_Control,
+            Qt.Key.Key_Meta,
+        ):
             super().keyPressEvent(event)
+            QTimer.singleShot(40, self.check_os_keyboard_layout)
             return
 
         if is_shortcut_chord(event):
             super().keyPressEvent(event)
+            return
+
+        if not self.check_os_keyboard_layout():
+            needed = "Khmer (NiDA)" if self._language == "kh" else "English (EN)"
+            self.statusMessage.emit(
+                f"Wrong keyboard layout! Switch Windows keyboard to {needed} (Alt + Shift or Win + Space)."
+            )
+            event.accept()
             return
 
         key_id = resolve_key_id(

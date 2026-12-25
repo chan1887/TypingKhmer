@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -35,11 +36,15 @@ from PySide6.QtWidgets import (
 )
 
 from src.avatars import draw_avatar, fallback_avatar_for_name
+from src.leaderboard import build_leaderboard
+from src.leaderboard_dialog import InlineLeaderboardPanel, LeaderboardDialog, clamp_dialog_size
 from src.lessons import get_lessons
+from src.paths import ASSETS_DIR
 from src.progress_store import ProgressStore
 from src.user_store import StudentProfile, UserStore
 
 KHMER_FONT = "Khmer OS Battambang"
+_MAX_WELCOME_CARDS = 24
 
 _CARD_ACCENTS = (
     ("#fff7ed", "#fdba74", "#f97316"),  # warm peach
@@ -84,16 +89,26 @@ def _summarize_student_progress(
 
 
 class _BrandBadge(QWidget):
-    """Playful 4-keycap classroom logo drawn purely with QPainter."""
+    """Cute TypingKhmer app icon badge (falls back to a QPainter 4-keycap tile)."""
 
-    def __init__(self, size: int = 58, parent: QWidget | None = None) -> None:
+    def __init__(self, size: int = 62, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setFixedSize(size, size)
+        from PySide6.QtGui import QPixmap
+
+        icon_path = ASSETS_DIR / "app_icon.png"
+        self._pixmap = QPixmap(str(icon_path)) if icon_path.is_file() else QPixmap()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
         p = QPainter(self)
         p.setRenderHint(QPainter.RenderHint.Antialiasing)
+        p.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform)
         w = self.width()
+
+        if not self._pixmap.isNull():
+            p.drawPixmap(QRectF(0, 0, w, w).toRect(), self._pixmap)
+            return
+
         s = w / 58.0
 
         # Warm rounded base tile
@@ -188,6 +203,7 @@ class _ClassroomStudentCard(QFrame):
         en_total: int,
         best_wpm: float,
         total_stars: int,
+        rank: int = 0,
         accent_index: int,
         parent: QWidget | None = None,
     ) -> None:
@@ -196,7 +212,7 @@ class _ClassroomStudentCard(QFrame):
         bg_hex, border_hex, ring_hex = _CARD_ACCENTS[accent_index % len(_CARD_ACCENTS)]
 
         self.setObjectName("welcomeCard")
-        self.setFixedSize(218, 212)
+        self.setFixedSize(196, 208)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(
             f"QFrame#welcomeCard {{"
@@ -227,7 +243,8 @@ class _ClassroomStudentCard(QFrame):
 
         top_row = QHBoxLayout()
         top_row.setContentsMargins(0, 0, 0, 0)
-        pct_lbl = QLabel(f"{pct}%")
+        pill_text = f"#{rank:,} · {pct}%" if rank > 0 else f"{pct}%"
+        pct_lbl = QLabel(pill_text)
         pct_lbl.setStyleSheet(
             f"background-color: {bg_hex}; color: {ring_hex}; "
             f"border: 1px solid {border_hex}; border-radius: 8px; "
@@ -303,7 +320,7 @@ class _AddStudentCard(QFrame):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setObjectName("welcomeAddCard")
-        self.setFixedSize(218, 212)
+        self.setFixedSize(196, 208)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
 
         lay = QVBoxLayout(self)
@@ -402,7 +419,7 @@ class StudentProgressDialog(QDialog):
         self._store = store
 
         self.setWindowTitle(f"Progress — {student.name}")
-        self.resize(820, 560)
+        clamp_dialog_size(self, 820, 560)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
@@ -536,7 +553,7 @@ class _ManageStudentsDialog(QDialog):
         self._users: list[StudentProfile] = []
 
         self.setWindowTitle("Manage Students")
-        self.resize(700, 440)
+        clamp_dialog_size(self, 700, 440)
 
         lay = QVBoxLayout(self)
         lay.setContentsMargins(16, 14, 16, 14)
@@ -674,8 +691,30 @@ class UserLoginView(QWidget):
         self._user_store = user_store
         self._displayed_users: list[StudentProfile] = []
 
+        self._last_cols = 0
+        self._cached_shown: list[StudentProfile] = []
+        self._cached_rank_map: dict = {}
         self._build_ui()
         self.refresh_users()
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        super().resizeEvent(event)
+        w = self.width()
+        # Scale hero heading gently so it stays single-line across 820px..1920px.
+        if hasattr(self, "_hero_title"):
+            pt = 21 if w >= 1120 else (16 if w >= 940 else 13)
+            self._hero_title.setFont(QFont(KHMER_FONT, pt, QFont.Weight.Bold))
+        if hasattr(self, "_sec_title"):
+            self._sec_title.setText(
+                "Our Class  ·  សិស្សទាំងអស់" if w >= 1040 else "Our Class"
+            )
+        if hasattr(self, "manage_btn"):
+            self.manage_btn.setText("Manage Students" if w >= 960 else "Manage")
+        # Adapt student card columns cleanly for 820px, 1024px, 1366px, 1920px+.
+        cols = 4 if w >= 1340 else (3 if w >= 1060 else 2)
+        if cols != self._last_cols:
+            self._last_cols = cols
+            self._rebuild_grid(cols)
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 (Qt override)
         p = QPainter(self)
@@ -701,8 +740,8 @@ class UserLoginView(QWidget):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(36, 26, 36, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(24, 22, 24, 16)
+        root.setSpacing(12)
 
         # Centered bilingual hero greeting
         hero_row = QHBoxLayout()
@@ -715,6 +754,7 @@ class UserLoginView(QWidget):
         title = QLabel("សួស្តី! សូមស្វាគមន៍មកកាន់ TypingKhmer")
         title.setFont(QFont(KHMER_FONT, 21, QFont.Weight.Bold))
         title.setStyleSheet("color: #1e1b4b;")
+        self._hero_title = title
         hero_text.addWidget(title)
 
         subtitle = QLabel(
@@ -722,6 +762,7 @@ class UserLoginView(QWidget):
         )
         subtitle.setFont(QFont(KHMER_FONT, 11))
         subtitle.setStyleSheet("color: #78350f;")
+        subtitle.setWordWrap(True)
         hero_text.addWidget(subtitle)
         hero_row.addLayout(hero_text)
         hero_row.addStretch(1)
@@ -733,7 +774,11 @@ class UserLoginView(QWidget):
 
         entry_card = QFrame(self)
         entry_card.setObjectName("welcomeEntryCard")
-        entry_card.setFixedWidth(680)
+        entry_card.setMaximumWidth(680)
+        entry_card.setMinimumWidth(360)
+        entry_card.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
         shadow = QGraphicsDropShadowEffect(entry_card)
         shadow.setBlurRadius(22)
         shadow.setOffset(0, 6)
@@ -771,7 +816,7 @@ class UserLoginView(QWidget):
         self._error_label.setVisible(False)
         entry_lay.addWidget(self._error_label)
 
-        entry_wrap.addWidget(entry_card)
+        entry_wrap.addWidget(entry_card, stretch=10)
         entry_wrap.addStretch(1)
         root.addLayout(entry_wrap)
 
@@ -807,14 +852,20 @@ class UserLoginView(QWidget):
         chips_row.addStretch(1)
         root.addLayout(chips_row)
 
-        # Section bar: title + search + teacher manage button
-        sec_bar = QHBoxLayout()
-        sec_bar.setContentsMargins(16, 4, 16, 0)
-        sec_bar.setSpacing(10)
+        # Main split: Left = Student cards grid, Right = Always-visible Top Ranking list
+        split = QHBoxLayout()
+        split.setContentsMargins(6, 4, 6, 0)
+        split.setSpacing(16)
 
+        left_col = QVBoxLayout()
+        left_col.setSpacing(8)
+
+        sec_bar = QHBoxLayout()
+        sec_bar.setSpacing(8)
         sec_title = QLabel("Our Class  ·  សិស្សទាំងអស់")
         sec_title.setFont(QFont(KHMER_FONT, 13, QFont.Weight.Bold))
         sec_title.setStyleSheet("color: #1e1b4b;")
+        self._sec_title = sec_title
         sec_bar.addWidget(sec_title)
         sec_bar.addStretch(1)
 
@@ -822,19 +873,26 @@ class UserLoginView(QWidget):
         self.search_edit.setObjectName("welcomeSearch")
         self.search_edit.setPlaceholderText("Find student…")
         self.search_edit.setClearButtonEnabled(True)
-        self.search_edit.setFixedWidth(200)
+        self.search_edit.setMinimumWidth(110)
+        self.search_edit.setMaximumWidth(180)
         self.search_edit.setFont(QFont(KHMER_FONT, 10))
         self.search_edit.textChanged.connect(self.refresh_users)
-        sec_bar.addWidget(self.search_edit)
+        sec_bar.addWidget(self.search_edit, stretch=1)
 
-        self.manage_btn = QPushButton("Manage Students && Progress")
+        self.manage_btn = QPushButton("Manage Students")
         self.manage_btn.setObjectName("welcomeManageBtn")
         self.manage_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.manage_btn.clicked.connect(self.open_manage_dialog)
         sec_bar.addWidget(self.manage_btn)
-        root.addLayout(sec_bar)
+        left_col.addLayout(sec_bar)
 
-        # Scrollable pastel card grid
+        self._grid_note = QLabel("")
+        self._grid_note.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._grid_note.setStyleSheet("color: #9a3412; font-size: 11px; font-weight: 600;")
+        self._grid_note.setVisible(False)
+        left_col.addWidget(self._grid_note)
+
+        # Scrollable pastel card grid (3 cards/row alongside live leaderboard)
         scroll = QScrollArea(self)
         scroll.setObjectName("welcomeScroll")
         scroll.setWidgetResizable(True)
@@ -844,52 +902,52 @@ class UserLoginView(QWidget):
         self._grid_host = QWidget(scroll)
         self._grid_host.setObjectName("welcomeGridHost")
         self._grid = QGridLayout(self._grid_host)
-        self._grid.setContentsMargins(16, 6, 16, 16)
-        self._grid.setHorizontalSpacing(18)
-        self._grid.setVerticalSpacing(18)
-        self._grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignHCenter)
+        self._grid.setContentsMargins(4, 4, 8, 12)
+        self._grid.setHorizontalSpacing(14)
+        self._grid.setVerticalSpacing(14)
+        self._grid.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
         scroll.setWidget(self._grid_host)
-        root.addWidget(scroll, stretch=1)
+        left_col.addWidget(scroll, stretch=1)
+
+        split.addLayout(left_col, stretch=3)
+
+        # Always-visible live Top 1..10,000+ ranking panel on the right
+        self.ranking_panel = InlineLeaderboardPanel(
+            self._user_store,
+            on_full_view=self.open_leaderboard_dialog,
+            on_activate_user=self._on_card_clicked,
+            parent=self,
+        )
+        self.ranking_panel.setMinimumWidth(300)
+        self.ranking_panel.setMaximumWidth(440)
+        split.addWidget(self.ranking_panel, stretch=2)
+
+        root.addLayout(split, stretch=1)
 
     def _show_error(self, message: str) -> None:
         self._error_label.setText(message)
         self._error_label.setVisible(bool(message))
 
-    def refresh_users(self, _text: str = "") -> None:
+    def _rebuild_grid(self, cols: int) -> None:
         while self._grid.count():
             item = self._grid.takeAt(0)
             widget = item.widget()
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
-        query = self.search_edit.text()
-        self._displayed_users = self._user_store.list_users(query)
-
-        all_users = self._user_store.list_users()
-        total_stars_all = 0
-        summaries: dict[str, tuple[int, int, int, int, float, int]] = {}
-        for user in all_users:
-            store = self._user_store.progress_store_for(user.user_id)
-            s = _summarize_student_progress(store)
-            summaries[user.user_id] = s
-            total_stars_all += s[5]
-
-        self._students_chip.setText(
-            f"{len(all_users)} Student" if len(all_users) == 1 else f"{len(all_users)} Students"
-        )
-        self._stars_chip.setText(f"★ {total_stars_all} Stars Earned")
-
-        cols = 4
-        for idx, user in enumerate(self._displayed_users):
-            kh_done, kh_total, en_done, en_total, best_wpm, stars = summaries[user.user_id]
+        for idx, user in enumerate(self._cached_shown):
+            entry = self._cached_rank_map.get(user.user_id)
             card = _ClassroomStudentCard(
                 user,
-                kh_done=kh_done,
-                kh_total=kh_total,
-                en_done=en_done,
-                en_total=en_total,
-                best_wpm=best_wpm,
-                total_stars=stars,
+                kh_done=entry.kh_done if entry else 0,
+                kh_total=entry.kh_total if entry else len(get_lessons("kh")),
+                en_done=entry.en_done if entry else 0,
+                en_total=entry.en_total if entry else len(get_lessons("en")),
+                best_wpm=entry.best_wpm if entry else 0.0,
+                total_stars=entry.stars if entry else 0,
+                rank=entry.rank if entry else 0,
                 accent_index=idx,
                 parent=self._grid_host,
             )
@@ -897,10 +955,40 @@ class UserLoginView(QWidget):
             card.removeRequested.connect(self._on_card_remove)
             self._grid.addWidget(card, idx // cols, idx % cols)
 
-        add_idx = len(self._displayed_users)
+        add_idx = len(self._cached_shown)
         add_card = _AddStudentCard(self._grid_host)
         add_card.clicked.connect(self._focus_name_input)
         self._grid.addWidget(add_card, add_idx // cols, add_idx % cols)
+
+    def refresh_users(self, _text: str = "") -> None:
+        query = self.search_edit.text()
+        self._displayed_users = self._user_store.list_users(query)
+
+        all_users = self._user_store.list_users()
+        sorted_ranks = build_leaderboard(self._user_store, scope="all")
+        self._cached_rank_map = {e.user_id: e for e in sorted_ranks}
+        total_stars_all = sum(e.stars for e in sorted_ranks)
+
+        self._students_chip.setText(
+            f"{len(all_users):,} Student"
+            if len(all_users) == 1
+            else f"{len(all_users):,} Students"
+        )
+        self._stars_chip.setText(f"★ {total_stars_all:,} Stars Earned")
+
+        self._cached_shown = self._displayed_users[:_MAX_WELCOME_CARDS]
+        if len(self._displayed_users) > _MAX_WELCOME_CARDS:
+            self._grid_note.setText(
+                f"Showing {_MAX_WELCOME_CARDS} of {len(self._displayed_users):,} students — "
+                "use search or the ranking list on the right."
+            )
+            self._grid_note.setVisible(True)
+        else:
+            self._grid_note.setVisible(False)
+
+        cols = self._last_cols or (4 if self.width() >= 1340 else (3 if self.width() >= 1060 else 2))
+        self._rebuild_grid(cols)
+        self.ranking_panel.reload(precomputed_all=sorted_ranks)
 
     def _focus_name_input(self) -> None:
         self.name_edit.setFocus()
@@ -946,6 +1034,9 @@ class UserLoginView(QWidget):
         self._show_error("")
         self.refresh_users()
         self.userSelected.emit(profile)
+
+    def open_leaderboard_dialog(self) -> None:
+        LeaderboardDialog(self._user_store, parent=self).exec()
 
     def open_manage_dialog(self) -> None:
         _ManageStudentsDialog(self._user_store, parent=self).exec()

@@ -16,9 +16,8 @@ from datetime import datetime
 from pathlib import Path
 
 from src.avatars import fallback_avatar_for_name, pick_random_avatar
+from src.paths import DEFAULT_DATA_DIR
 from src.progress_store import ProgressStore
-
-DEFAULT_DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 
 
 def _now_iso() -> str:

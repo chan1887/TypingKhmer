@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import ctypes
 import sys
 
-from PySide6.QtGui import QColor, QPalette
+from PySide6.QtGui import QColor, QFontDatabase, QPalette
 from PySide6.QtWidgets import QApplication
 
-from src.main_window import MainWindow
+from src.main_window import MainWindow, load_app_icon
+from src.paths import ASSETS_DIR
 
 
 def _build_light_palette() -> QPalette:
@@ -27,11 +29,26 @@ def _build_light_palette() -> QPalette:
 
 
 def main() -> int:
+    if sys.platform == "win32":
+        try:
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+                "typingkhmer.desktop.app"
+            )
+        except Exception:
+            pass
+
     app = QApplication(sys.argv)
     app.setStyle("Fusion")
     app.setPalette(_build_light_palette())
     app.setApplicationName("TypingKhmer")
     app.setOrganizationName("TypingKhmer")
+    icon = load_app_icon()
+    if not icon.isNull():
+        app.setWindowIcon(icon)
+
+    bundled_font = ASSETS_DIR / "KhmerOSbattambang.ttf"
+    if bundled_font.is_file():
+        QFontDatabase.addApplicationFont(str(bundled_font))
 
     window = MainWindow()
     window.show()

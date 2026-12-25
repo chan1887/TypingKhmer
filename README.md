@@ -34,6 +34,7 @@ TypingKhmer is a desktop typing tutor built for students learning **Khmer (NiDA)
 - Scrollable student cards with **circular progress rings**, **`%` completion**, **golden `★` star badges**, **best WPM**, **`KH X/12 · EN Y/10`**, search filter, and one-click remove (with confirmation).
 - **Auto-resume**: clicking a card or entering a returning name jumps directly to that student's first unfinished lesson.
 - **Teacher tools** (**My Progress** / **Manage Students & Progress**): rename or delete students, inspect a full 22-lesson checklist (`Done` / `Not yet`, stars, best WPM, best accuracy, attempts), and **Export CSV** (`utf-8-sig` so Microsoft Excel displays Khmer cleanly).
+- **Leaderboard (`Top 1` to `Top 10,000+`)**: virtualized `QTableView` ranking all students overall, by **Khmer**, or by **English**, with a Top 3 podium, `Top 10 / 50 / 100 / 1,000 / 10,000 / All` filter, `#rank` jump/search, `Jump to Me`, and CSV export.
 
 ### Guided Typing Tutor
 - **Whole-word Khmer highlighting**: groups styling by space-separated words so Qt/HarfBuzz never splits subscripts (`ជើង`) or stacked vowels mid-cluster.

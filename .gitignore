@@ -10,6 +10,11 @@ wheels/
 # Local student profiles & progress (contains user data)
 data/
 
+# PyInstaller build outputs
+build/
+dist/
+*.spec
+
 # OS / editor artifacts
 .DS_Store
 Thumbs.db

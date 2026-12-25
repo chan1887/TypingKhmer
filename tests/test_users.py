@@ -116,28 +116,28 @@ class TestLoginGateAndIsolation(unittest.TestCase):
                 self.assertEqual(win.tutor.lesson_combo.currentData(), "kh-01")
                 for step in list(win.tutor.session.steps):  # type: ignore[union-attr]
                     win.tutor._submit_attempt(step.key_id, step.layer)
-                self.assertIn("1/12", win.tutor._done_pill.text())
+                self.assertIn("1/20", win.tutor._done_pill.text())
 
                 # Switch back to student selection screen.
                 win.switch_user()
                 self.assertEqual(win._stack.currentIndex(), 0)
 
-                # Sreyleak starts fresh at kh-01 with 0/12 done.
+                # Sreyleak starts fresh at kh-01 with 0/20 done.
                 win.select_user(sreyleak)
                 self.assertEqual(win.tutor.lesson_combo.currentData(), "kh-01")
-                self.assertIn("0/12", win.tutor._done_pill.text())
+                self.assertIn("0/20", win.tutor._done_pill.text())
 
                 # Re-login Dara auto-jumps to kh-02.
                 win.switch_user()
                 win.select_user(dara)
                 self.assertEqual(win.tutor.lesson_combo.currentData(), "kh-02")
-                self.assertIn("1/12", win.tutor._done_pill.text())
+                self.assertIn("1/20", win.tutor._done_pill.text())
 
-                # Progress dialog lists all 22 lessons (12 KH + 10 EN).
+                # Progress dialog lists all 30 lessons (20 KH + 10 EN).
                 dlg = StudentProgressDialog(
                     dara, ustore.progress_store_for(dara.user_id), parent=win
                 )
-                self.assertEqual(dlg._table.rowCount(), 22)
+                self.assertEqual(dlg._table.rowCount(), 30)
                 dlg.close()
             finally:
                 win.close()

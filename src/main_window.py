@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Qt
-from PySide6.QtGui import QFont
+import json
+from pathlib import Path
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
+    QApplication,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -17,13 +21,27 @@ from PySide6.QtWidgets import (
 )
 
 from src.avatars import AvatarWidget, fallback_avatar_for_name
+from src.key_input import describe_os_keyboard
 from src.keyboard_widget import OnScreenKeyboardWidget
+from src.leaderboard_dialog import LeaderboardDialog
+from src.paths import ASSETS_DIR
 from src.progress_store import ProgressStore
 from src.tutor_widget import TutorWidget
 from src.user_dialog import StudentProgressDialog, UserLoginView
 from src.user_store import StudentProfile, UserStore
 
 KHMER_FONT = "Khmer OS Battambang"
+
+
+def load_app_icon() -> QIcon:
+    """Load the cute bundled TypingKhmer icon (prefers multi-size ICO, falls back to PNG)."""
+    for filename in ("app_icon.ico", "app_icon.png"):
+        path = ASSETS_DIR / filename
+        if path.is_file():
+            icon = QIcon(str(path))
+            if not icon.isNull():
+                return icon
+    return QIcon()
 
 _APP_STYLE = """
 QMainWindow {
@@ -222,8 +240,8 @@ QHeaderView::section {
     border-bottom: 1px solid #cbd5e1;
 }
 QPushButton#langTabBtn {
-    padding: 5px 12px;
-    min-width: 96px;
+    padding: 5px 10px;
+    min-width: 80px;
 }
 QPushButton#langTabBtn:checked {
     background-color: #4f46e5;
@@ -277,7 +295,6 @@ QLabel#lessonGoal {
 }
 QLabel#lessonDesc {
     color: #64748b;
-    font-size: 12px;
 }
 QTextBrowser#promptView {
     background-color: #f8fafc;
@@ -298,7 +315,7 @@ QLabel#nextKeyBadge {
     background-color: #10b981;
     color: #ffffff;
     border-radius: 8px;
-    padding: 4px 12px;
+    padding: 2px 10px;
 }
 QLabel#guideLabel {
     color: #1f2937;
@@ -394,13 +411,24 @@ class MainWindow(QMainWindow):
         self._user_store = user_store or UserStore()
         self._active_user: StudentProfile | None = None
         self._progress = progress_store or ProgressStore()
+        self._pending_ui_settings: tuple[bool, int] | None = None
+        self._save_settings_timer = QTimer(self)
+        self._save_settings_timer.setSingleShot(True)
+        self._save_settings_timer.setInterval(250)
+        self._save_settings_timer.timeout.connect(self._flush_ui_settings)
 
         self.setWindowTitle("TypingKhmer — Khmer & English Typing Tutor")
-        self.resize(1140, 860)
-        self.setMinimumSize(940, 740)
+        icon = load_app_icon()
+        if not icon.isNull():
+            self.setWindowIcon(icon)
+        # Allow shrinking cleanly onto 1024x700 / 1366x768 laptops and 125-150% DPI screens.
+        self.setMinimumSize(840, 600)
+        self._apply_screen_aware_size()
         self.setStyleSheet(_APP_STYLE)
 
         self._build_ui()
+        self._load_ui_settings()
+        self._os_keyboard_desc = describe_os_keyboard()
         self._connect_signals()
         self._apply_font()
 
@@ -412,6 +440,19 @@ class MainWindow(QMainWindow):
     @property
     def active_user(self) -> StudentProfile | None:
         return self._active_user
+
+    def _apply_screen_aware_size(self) -> None:
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            avail = screen.availableGeometry()
+            w = max(min(840, avail.width()), min(1180, avail.width() - 40))
+            h = max(min(600, avail.height()), min(920, avail.height() - 40))
+            self.resize(w, h)
+            x = avail.x() + (avail.width() - w) // 2
+            y = avail.y() + (avail.height() - h) // 2
+            self.move(x, y)
+        else:
+            self.resize(1140, 820)
 
     def _build_ui(self) -> None:
         self._stack = QStackedWidget(self)
@@ -431,13 +472,28 @@ class MainWindow(QMainWindow):
         top_bar = QWidget(self)
         top_bar.setObjectName("topBar")
         tb = QHBoxLayout(top_bar)
-        tb.setContentsMargins(14, 8, 14, 8)
-        tb.setSpacing(8)
+        tb.setContentsMargins(12, 6, 12, 6)
+        tb.setSpacing(6)
+
+        brand_icon = QLabel()
+        app_png = ASSETS_DIR / "app_icon.png"
+        if app_png.is_file():
+            from PySide6.QtGui import QPixmap
+
+            pix = QPixmap(str(app_png)).scaled(
+                28,
+                28,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            brand_icon.setPixmap(pix)
+            brand_icon.setFixedSize(28, 28)
+            tb.addWidget(brand_icon)
 
         brand = QLabel("TypingKhmer")
         brand.setObjectName("appBrand")
         tb.addWidget(brand)
-        tb.addSpacing(10)
+        tb.addSpacing(4)
 
         self.user_avatar = AvatarWidget("cat", 30, self)
         tb.addWidget(self.user_avatar)
@@ -453,6 +509,11 @@ class MainWindow(QMainWindow):
         self.my_progress_btn.setToolTip("View all completed lessons, stars, and export CSV")
         tb.addWidget(self.my_progress_btn)
 
+        self.ranking_btn = QPushButton("★ Top Ranking")
+        self.ranking_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.ranking_btn.setToolTip("Open Top 1 to Top 10,000+ leaderboard")
+        tb.addWidget(self.ranking_btn)
+
         self.switch_user_btn = QPushButton("Switch User")
         self.switch_user_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.switch_user_btn.setToolTip("Return to student selection screen")
@@ -462,11 +523,12 @@ class MainWindow(QMainWindow):
 
         font_label = QLabel(KHMER_FONT)
         font_label.setObjectName("toolbarLabel")
+        self._font_label = font_label
         tb.addWidget(font_label)
 
         self.size_spin = QSpinBox()
-        self.size_spin.setRange(14, 42)
-        self.size_spin.setValue(22)
+        self.size_spin.setRange(14, 54)
+        self.size_spin.setValue(28)
         self.size_spin.setSuffix(" pt")
         self.size_spin.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.size_spin.setToolTip("Text size for tutor prompt")
@@ -489,14 +551,14 @@ class MainWindow(QMainWindow):
         outer.addWidget(top_bar)
 
         body = QVBoxLayout()
-        body.setContentsMargins(14, 12, 14, 12)
-        body.setSpacing(10)
+        body.setContentsMargins(10, 6, 10, 6)
+        body.setSpacing(6)
 
         self.tutor = TutorWidget(progress_store=self._progress, parent=self)
-        body.addWidget(self.tutor, stretch=1)
+        body.addWidget(self.tutor, stretch=3)
 
         self.keyboard = OnScreenKeyboardWidget(self)
-        body.addWidget(self.keyboard, stretch=0)
+        body.addWidget(self.keyboard, stretch=7)
 
         outer.addLayout(body, stretch=1)
         self._stack.addWidget(workspace)
@@ -514,21 +576,20 @@ class MainWindow(QMainWindow):
     def _connect_signals(self) -> None:
         self.login_view.userSelected.connect(self.select_user)
         self.my_progress_btn.clicked.connect(self.open_my_progress)
+        self.ranking_btn.clicked.connect(self.open_leaderboard)
         self.switch_user_btn.clicked.connect(self.switch_user)
 
         self.size_spin.valueChanged.connect(self._apply_font)
         self.finger_toggle_btn.toggled.connect(self._on_finger_guide_toggled)
         self.keyboard_toggle_btn.toggled.connect(self.keyboard.setVisible)
+        self.keyboard.handsSettingsChanged.connect(self._save_ui_settings)
 
         self.tutor.languageChanged.connect(self._on_tutor_language_changed)
         self.tutor.targetChanged.connect(self._on_tutor_target_changed)
         self.tutor.keyAttempted.connect(self._on_tutor_key_attempted)
         self.tutor.statusMessage.connect(self._last_key_label.setText)
         self.tutor.lessonCompleted.connect(self._on_lesson_completed)
-
-        self.keyboard.keyClicked.connect(self._on_virtual_key_clicked)
-        self.keyboard.backspaceClicked.connect(lambda: self.tutor.setFocus())
-        self.keyboard.layerLatchRequested.connect(lambda _l: self.tutor.setFocus())
+        self.tutor.osLayoutChanged.connect(self._on_os_layout_changed)
 
     def show_login_screen(self) -> None:
         """Display the student name-entry screen before typing access."""
@@ -577,9 +638,78 @@ class MainWindow(QMainWindow):
         StudentProgressDialog(self._active_user, self._progress, parent=self).exec()
         self.tutor.setFocus()
 
+    def open_leaderboard(self) -> None:
+        LeaderboardDialog(
+            self._user_store,
+            active_user=self._active_user,
+            parent=self,
+        ).exec()
+        self.tutor.setFocus()
+
     def _on_lesson_completed(self) -> None:
         if self._active_user is not None:
             self._user_store.touch_user(self._active_user.user_id)
+
+    def resizeEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        super().resizeEvent(event)
+        w = self.width()
+        # Keep the top bar clean and non-crowding on narrow 820..980px windows.
+        if hasattr(self, "_font_label"):
+            self._font_label.setVisible(w >= 1080)
+        if hasattr(self, "my_progress_btn"):
+            compact = w < 980
+            self.my_progress_btn.setText("Progress" if compact else "My Progress")
+            self.ranking_btn.setText("★ Rank" if compact else "★ Top Ranking")
+            self.switch_user_btn.setText("Switch" if compact else "Switch User")
+            self.finger_toggle_btn.setText("Fingers" if compact else "Finger Guide")
+            self.keyboard_toggle_btn.setText("Keys" if compact else "Keyboard")
+            self.user_badge.setMaximumWidth(120 if compact else 230)
+
+    def _ui_settings_path(self) -> Path:
+        return self._user_store.data_dir / "ui_settings.json"
+
+    def _load_ui_settings(self) -> None:
+        path = self._ui_settings_path()
+        if not path.is_file():
+            return
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError, ValueError):
+            return
+        if isinstance(data, dict):
+            visible = data.get("hands_visible", True)
+            opacity = data.get("hands_opacity", 35)
+            if isinstance(visible, bool):
+                self.keyboard.set_hands_visible(visible, emit_signal=False)
+            if isinstance(opacity, (int, float)):
+                self.keyboard.set_hands_opacity(int(opacity), emit_signal=False)
+
+    def _save_ui_settings(self, visible: bool, opacity: int) -> None:
+        self._pending_ui_settings = (bool(visible), int(opacity))
+        self._save_settings_timer.start()
+
+    def _flush_ui_settings(self) -> None:
+        if self._pending_ui_settings is None:
+            return
+        visible, opacity = self._pending_ui_settings
+        self._pending_ui_settings = None
+        path = self._ui_settings_path()
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(
+                json.dumps(
+                    {"hands_visible": visible, "hands_opacity": opacity},
+                    indent=2,
+                ),
+                encoding="utf-8",
+            )
+        except OSError:
+            pass
+
+    def closeEvent(self, event) -> None:  # noqa: N802 (Qt override)
+        self._save_settings_timer.stop()
+        self._flush_ui_settings()
+        super().closeEvent(event)
 
     def _apply_font(self) -> None:
         size = self.size_spin.value()
@@ -596,7 +726,14 @@ class MainWindow(QMainWindow):
 
     def _update_status_mode(self) -> None:
         label = "Khmer (NiDA)" if self.tutor.language == "kh" else "English (QWERTY)"
-        self._stats_label.setText(f"Tutor · {label}")
+        os_desc = getattr(self, "_os_keyboard_desc", "")
+        suffix = f"  |  OS: {os_desc}" if os_desc else ""
+        self._stats_label.setText(f"Tutor · {label}{suffix}")
+
+    def _on_os_layout_changed(self, desc: str) -> None:
+        self._os_keyboard_desc = desc
+        if self._stack.currentIndex() == 1:
+            self._update_status_mode()
 
     def _on_tutor_language_changed(self, language: str) -> None:
         if self._stack.currentIndex() == 1:
@@ -610,8 +747,3 @@ class MainWindow(QMainWindow):
 
     def _on_tutor_key_attempted(self, key_id: str, correct: bool) -> None:
         self.keyboard.flash_key(key_id, duration_ms=160, correct=correct)
-
-    def _on_virtual_key_clicked(self, key_id: str) -> None:
-        if self._stack.currentIndex() == 1:
-            self.tutor.handle_virtual_key(key_id, layer=self.keyboard.latched_layer)
-            self.tutor.setFocus()
