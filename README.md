@@ -12,6 +12,7 @@
 ![Python](https://img.shields.io/badge/Python-3.10%2B-3776AB?style=flat-square&logo=python&logoColor=white)
 ![PySide6](https://img.shields.io/badge/GUI-PySide6%20(Qt%206)-41CD52?style=flat-square&logo=qt&logoColor=white)
 ![Offline](https://img.shields.io/badge/Mode-100%25%20Offline-F97316?style=flat-square)
+<br />
 ![Lessons](https://img.shields.io/badge/Lessons-30%20(20%20KH%20%2B%2010%20EN)-6366F1?style=flat-square)
 ![Avatars](https://img.shields.io/badge/Avatars-500%20Unique-EC4899?style=flat-square)
 ![Tests](https://img.shields.io/badge/Tests-50%20Passing-10B981?style=flat-square)
@@ -72,7 +73,7 @@ TypingKhmer follows real Windows Khmer (NiDA / `KBDKNI.DLL`) conventions so stud
 - **`J`** inserts Coeng (`្`, `U+17D2`) for stacking subscripts (e.g., `X` + `J` + `M` + `Shift + E` + `R` → `ខ្មែរ`).
 - **Compound vowel keys** match as **one step**:
   - `Shift + A` → `ាំ` · `Shift + V` → `េះ` · `Shift + ;` → `ោះ` · `,` → `ុំ` · `Shift + ,` → `ុះ`
-- **`Right Alt`** or **`Ctrl + Alt`** activates **`AltGr`** for rare Khmer vowels & punctuation (such as `៖` = `AltGr + ;`, `ៈ` = `AltGr + '`, `,` = `AltGr + ,`, `ឱ` = `AltGr + O`).
+- **`Right Alt`** or **`Ctrl + Alt`** activates **`AltGr`** for rare Khmer vowels & punctuation (such as `៖` = `AltGr + ;`, `ៈ` = `AltGr + '`, ASCII comma `,` = `AltGr + ,`, `ឱ` = `AltGr + O`).
 - **Opposite-hand `Shift`**: left-hand keys light up **Right `Shift`**, right-hand keys light up **Left `Shift`**, and `Shift + Space` lights up both.
 
 ## Curriculum (30 Lessons)
@@ -80,28 +81,28 @@ TypingKhmer follows real Windows Khmer (NiDA / `KBDKNI.DLL`) conventions so stud
 <details open>
 <summary><strong>Khmer (NiDA) — 20 Lessons</strong> (source: <code>khmer_unicode_typing_lessons_20_lessons.md</code>)</summary>
 
-| ID | Section | Title | 3-Star Goal |
+| ID | Section | Title | Goal |
 | --- | --- | --- | --- |
-| `kh-01` | 1 · Home Row | មេរៀនទី ១៖ ដៃឆ្វេងជួរកណ្ដាល (`A S D F G`) | 10 WPM |
-| `kh-02` | 1 · Home Row | មេរៀនទី ២៖ ដៃស្ដាំជួរកណ្ដាល (`H J K L ;`) | 12 WPM |
-| `kh-03` | 1 · Home Row | មេរៀនទី ៣៖ ផ្សំជួរកណ្ដាលទាំងសងខាង (អត់ Shift) | 13 WPM |
-| `kh-04` | 1 · Home Row | មេរៀនទី ៤៖ ដៃឆ្វេងជួរកណ្ដាល + Shift | 14 WPM |
-| `kh-05` | 1 · Home Row | មេរៀនទី ៥៖ ដៃស្ដាំជួរកណ្ដាល + Shift | 14 WPM |
-| `kh-06` | 2 · Top Row | មេរៀនទី ៦៖ ដៃឆ្វេងជួរលើ (`Q W E R T`) | 15 WPM |
-| `kh-07` | 2 · Top Row | មេរៀនទី ៧៖ ដៃស្ដាំជួរលើ (`Y U I O P`) | 15 WPM |
-| `kh-08` | 2 · Top Row | មេរៀនទី ៨៖ ផ្សំជួរលើ និងជួរកណ្ដាល | 16 WPM |
-| `kh-09` | 2 · Top Row | មេរៀនទី ៩៖ ដៃឆ្វេងជួរលើ + Shift | 16 WPM |
-| `kh-10` | 2 · Top Row | មេរៀនទី ១០៖ ដៃស្ដាំជួរលើ + Shift | 16 WPM |
-| `kh-11` | 3 · Bottom Row | មេរៀនទី ១១៖ ដៃឆ្វេងជួរក្រោម (`Z X C V B`) | 16 WPM |
-| `kh-12` | 3 · Bottom Row | មេរៀនទី ១២៖ ដៃស្ដាំជួរក្រោម (`N M , .`) | 17 WPM |
-| `kh-13` | 3 · Bottom Row | មេរៀនទី ១៣៖ ផ្សំជួរក្រោម + Shift | 17 WPM |
-| `kh-14` | 4 · Subscripts & Numbers | មេរៀនទី ១៤៖ ការវាយជើងអក្សរ (`J`) ២ តួ | 18 WPM |
-| `kh-15` | 4 · Subscripts & Numbers | មេរៀនទី ១៥៖ ការវាយជើងអក្សរ ៣ តួ និងព្យញ្ជនៈផ្ញើជើង | 18 WPM |
-| `kh-16` | 4 · Subscripts & Numbers | មេរៀនទី ១៦៖ វណ្ណយុត្តិ និងសញ្ញាពិសេស | 18 WPM |
-| `kh-17` | 4 · Subscripts & Numbers | មេរៀនទី ១៧៖ លេខខ្មែរ និងសញ្ញាក្បៀស (`1–0`) | 18 WPM |
-| `kh-18` | 5 · Speed & Tests | មេរៀនទី ១៨៖ ប្រយោគខ្លីៗប្រចាំថ្ងៃ | 18 WPM |
-| `kh-19` | 5 · Speed & Tests | មេរៀនទី ១៩៖ ការវាយអត្ថបទខ្លី | 20 WPM |
-| `kh-20` | 5 · Speed & Tests | មេរៀនទី ២០៖ តេស្តវាស់ស្ទង់ល្បឿន (`~១០០ ពាក្យ` / `5-Min Test`) | 20 WPM |
+| `kh&#8209;01` | 1 · Home Row | មេរៀនទី ១៖ ដៃឆ្វេងជួរកណ្ដាល (`A–G`) | 10 WPM |
+| `kh&#8209;02` | 1 · Home Row | មេរៀនទី ២៖ ដៃស្ដាំជួរកណ្ដាល (`H–;`) | 12 WPM |
+| `kh&#8209;03` | 1 · Home Row | មេរៀនទី ៣៖ ផ្សំជួរកណ្ដាលទាំងសងខាង | 13 WPM |
+| `kh&#8209;04` | 1 · Home Row | មេរៀនទី ៤៖ ដៃឆ្វេងជួរកណ្ដាល + Shift | 14 WPM |
+| `kh&#8209;05` | 1 · Home Row | មេរៀនទី ៥៖ ដៃស្ដាំជួរកណ្ដាល + Shift | 14 WPM |
+| `kh&#8209;06` | 2 · Top Row | មេរៀនទី ៦៖ ដៃឆ្វេងជួរលើ (`Q–T`) | 15 WPM |
+| `kh&#8209;07` | 2 · Top Row | មេរៀនទី ៧៖ ដៃស្ដាំជួរលើ (`Y–P`) | 15 WPM |
+| `kh&#8209;08` | 2 · Top Row | មេរៀនទី ៨៖ ផ្សំជួរលើ និងជួរកណ្ដាល | 16 WPM |
+| `kh&#8209;09` | 2 · Top Row | មេរៀនទី ៩៖ ដៃឆ្វេងជួរលើ + Shift | 16 WPM |
+| `kh&#8209;10` | 2 · Top Row | មេរៀនទី ១០៖ ដៃស្ដាំជួរលើ + Shift | 16 WPM |
+| `kh&#8209;11` | 3 · Bottom Row | មេរៀនទី ១១៖ ដៃឆ្វេងជួរក្រោម (`Z–B`) | 16 WPM |
+| `kh&#8209;12` | 3 · Bottom Row | មេរៀនទី ១២៖ ដៃស្ដាំជួរក្រោម (`N–.`) | 17 WPM |
+| `kh&#8209;13` | 3 · Bottom Row | មេរៀនទី ១៣៖ ផ្សំជួរក្រោម + Shift | 17 WPM |
+| `kh&#8209;14` | 4 · Subscripts | មេរៀនទី ១៤៖ ជើងអក្សរ (`J`) ២ តួ | 18 WPM |
+| `kh&#8209;15` | 4 · Subscripts | មេរៀនទី ១៥៖ ជើងអក្សរ ៣ តួ និងផ្ញើជើង | 18 WPM |
+| `kh&#8209;16` | 4 · Subscripts | មេរៀនទី ១៦៖ វណ្ណយុត្តិ និងសញ្ញាពិសេស | 18 WPM |
+| `kh&#8209;17` | 4 · Subscripts | មេរៀនទី ១៧៖ លេខខ្មែរ និងក្បៀស (`1–0`) | 18 WPM |
+| `kh&#8209;18` | 5 · Speed & Tests | មេរៀនទី ១៨៖ ប្រយោគខ្លីៗប្រចាំថ្ងៃ | 18 WPM |
+| `kh&#8209;19` | 5 · Speed & Tests | មេរៀនទី ១៩៖ ការវាយអត្ថបទខ្លី | 20 WPM |
+| `kh&#8209;20` | 5 · Speed & Tests | មេរៀនទី ២០៖ តេស្តល្បឿន (`5-Min Test`) | 20 WPM |
 
 </details>
 
@@ -194,7 +195,7 @@ data/
 ## Architecture
 
 ```mermaid
-flowchart LR
+flowchart TD
     U["UserLoginView (name-only + 500 avatars)"] --> MW["MainWindow (QStackedWidget)"]
     U --> IL["InlineLeaderboardPanel (Top 1..10,000+)"]
     MW --> T["TutorWidget (30 lessons + OS check)"]
