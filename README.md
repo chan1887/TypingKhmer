@@ -1,95 +1,47 @@
-# កម្មវិធីរៀនវាយអត្ថបទខ្មែរ យូនីកូដ (Khmer Unicode & English Typing Tutor)
+# TypingKhmer
 
-<p align="center">
-  <img src="https://img.shields.io/badge/Platform-Windows%20%7C%20Web-blue?style=for-the-badge&logo=windows" alt="Platform" />
-  <img src="https://img.shields.io/badge/Framework-React%2018%20%2B%20Vite%206%20%2B%20Electron%2033-61DAFB?style=for-the-badge&logo=react" alt="Tech Stack" />
-  <img src="https://img.shields.io/badge/Language-Khmer%20%26%20English-success?style=for-the-badge" alt="Language" />
-  <img src="https://img.shields.io/badge/Status-100%25%20Offline-brightgreen?style=for-the-badge" alt="Offline" />
-</p>
+Beginner-to-fast offline desktop typing tutor for **Khmer (NiDA)** and **English (QWERTY)**, built with Python and **PySide6-Essentials** (Qt 6 + HarfBuzz complex script shaping), using **`Khmer OS Battambang`** and multi-student profiles for shared classroom PCs.
 
-កម្មវិធីរៀនវាយអត្ថបទខ្មែរ យូនីកូដ និងអង់គ្លេសទំនើប (Desktop App & Web) ដំណើរការ **100% Offline** គ្មានទាក់ គ្មានគាំង ផ្ដោតលើការហាត់វាយតាមស្ដង់ដារក្ដារចុចខ្មែរ **Khmer NiDA (KBDKNI.DLL)**។
+## Features
 
----
+### Student Profiles (Shared PC)
+- **Playful classroom welcome screen**: bilingual Khmer/English greeting, warm pastel student cards with **progress rings**, **star badges**, and **random cartoon avatars**. Enter your **name only** and click **`Start Typing →`** (new names are saved automatically; existing names resume progress).
+- **Isolated progress** per student (`data/users.json` and `data/students/<id>.json`) — each student keeps their own completed lessons, stars, best WPM/accuracy, and weak keys.
+- **Auto-resume** on login: opens directly to the student's first unfinished lesson, with a live `Done: X/12` pill and `My Progress` checklist (plus **Export CSV** for teachers).
+- **Manage students**: search by name, rename, view progress, delete (with confirmation), and `Switch User` inside the header bar.
 
-## Offline use
+### Typing Tutor (KH & EN)
+- **Khmer (NiDA) — 12 lessons**: Home row left/right, top & bottom rows, core vowels, Shift consonants, Khmer digits (`១–០`), Coeng subscripts (`ជើង`), single-key compound vowels (`ាំ`, `េះ`, `ោះ`, `ុំ`, `ុះ`, `ៀ`, `ឿ`), everyday words, sentences, and speed passage. Requires **`Shift + Space`** for visible spaces (plain `Space` = `ZWSP` `U+200B`), matching Windows Khmer (NiDA).
+- **English (QWERTY) — 10 lessons**: Home row anchor (`f j d k`), full home/top/bottom rows, Shift & punctuation, numbers/symbols, high-frequency words, balanced sentences, pangram flow, and fast sprint.
+- **Single-line sliding prompt** with whole-word Khmer highlighting (preserves HarfBuzz shaping), green next-key (and opposite-hand `Shift` / `AltGr`) highlighting on a realistic ANSI 104-key main-block keyboard, toggleable finger-zone colors, home-row anchor bars (`F` / `J`), `1-Min` / `2-Min` sprints, and `Weak Keys` drills.
 
-### Windows app (no internet or server required)
+## Setup & Run
 
-Extract `release/Khmer Typing Tutor-1.0.0-win.zip` into a folder, then open
-`Khmer Typing Tutor.exe`. Keep the extracted files together. All lessons, fonts,
-and hand images are included. Names and preferences stay on this computer.
+```powershell
+# First-time setup (if .venv does not exist yet)
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 
-To rebuild the ZIP: `npm exec electron-builder -- --win zip --x64` after `npm run build`.
-
-### Browser
-
-Run `npm run build` and `npm run preview`, then open `http://localhost:4173/`.
-The production app caches all files after the first successful visit. Once caching
-finishes, it can reload at the same address with the network disconnected.
-Browser offline caching requires localhost or HTTPS and is not enabled in `npm run dev`.
-Clearing browser site data removes the offline copy. Updated builds become active
-after all tabs of the old version close and the app is reopened online.
-
-## 🌟 លក្ខណៈពិសេសចម្បង (Key Features)
-
-- 🇰🇭 **មេរៀនអក្សរខ្មែរគ្រប់ជ្រុងជ្រោយ (១៩ មេរៀន)**៖
-  - គ្រប់មេរៀនទាំងអស់មានចំនួន **១២៥ ពាក្យ** យ៉ាងត្រឹមត្រូវ។
-  - គាំទ្រការវាយព្យញ្ជនៈ ស្រៈនិស្ស័យ ស្រៈពេញតួ ជើងអក្សរ (Subscript / Coeng `្` តាមរយៈគ្រាប់ចុច `J`) និងសញ្ញាពិសេស។
-- 🇬🇧 **មេរៀនភាសាអង់គ្លេស (១៤ មេរៀន)**៖
-  - ១២៥ ពាក្យក្នុងមួយមេរៀន ចាប់ពី Home Row រហូតដល់ Paragraph Flow។
-  - ប្តូររវាងភាសាខ្មែរ និងអង់គ្លេសបានភ្លាមៗ (Instant Toggle)។
-- 🎨 **ការបង្ហាញអត្ថបទ ១ ជួររលូន (Single-Line Streaming View)**៖
-  - អត្ថបទរត់មួយជួរស្អាតរលូន ជាមួយការប្តូរពណ៌បៃតងរស់រវើកពេលវាយត្រូវ (Monkeytype style)។
-  - កម្ពស់តំបន់អត្ថបទ និងទំហំអក្សរធំច្បាស់ស្រឡះភ្នែក (`36px - 44px`) មិនកាត់ស្រៈលើ ឬជើងក្រោមឡើយ។
-- ⌨️ **ក្តារចុចនិម្មិតកម្ពស់ខ្ពស់ស្រឡះ (Taller Virtual Keyboard)**៖
-  - កម្ពស់គ្រាប់ចុច `94px - 102px` ធំទូលាយ ងាយស្រួលមើល។
-  - បង្ហាញដៃ និងម្រាមដៃស្វ័យប្រវត្តិតាមគ្រាប់ចុចគោលដៅ (Hands Overlay with Opacity Control)។
-- ⚡ **ដំណើរការលឿនរលូនលើ Windows**៖
-  - លុបប្រព័ន្ធសំឡេងចោលទាំងស្រុង ជៀសវាង Memory Leak និង Audio Thread Blocking។
-  - ការពារ Key-Repeat Storm ពេលសង្កត់គ្រាប់ចុចជាប់។
-  - ភ្ជាប់ Global Key Listener តែមួយលើកគត់ គ្មាន Layout Thrashing។
-- 📦 **100% Offline Capability**៖
-  - ពុម្ពអក្សរ Kantumruy Pro, Noto Sans Khmer, និង JetBrains Mono ត្រូវបានទាញយក និងបង្កប់ក្នុងកម្មវិធីជាស្រេច មិនត្រូវការ Internet ឡើយ។
-
----
-
-## 🚀 ការដំឡើង និងដំណើរការ (Getting Started)
-
-### ១. ដំឡើង Dependencies
-```bash
-npm install
+# Launch the app
+.\.venv\Scripts\python.exe main.py
 ```
 
-### ២. ដំណើរការលើ Web (Development Mode)
-```bash
-npm run dev
+## Offline-Only Operation
+
+TypingKhmer makes **zero network requests** at runtime:
+- All lessons, NiDA key mappings, and cartoon avatars are built into `src/`.
+- All student profiles and progress are stored locally under `data/` (`data/users.json` and `data/students/<id>.json`).
+- **Installing on offline classroom PCs:**
+  1. On a PC with internet, download wheels once: `python -m pip download -r requirements.txt -d wheels`
+  2. Copy the project folder + `wheels/` to the offline PC and install: `.\.venv\Scripts\python.exe -m pip install --no-index --find-links=wheels -r requirements.txt`
+  3. Make sure **`Khmer OS Battambang`** (`KhmerOSbattambang.ttf`) is installed in Windows Fonts on each offline PC.
+
+## Shortcuts
+- `Esc` — Restart current lesson
+- `Right Alt` or `Ctrl+Alt` — `AltGr` layer
+
+## Run Tests
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-បើក Browser នៅអាសយដ្ឋាន `http://localhost:5173/`។
-
-### ៣. ដំណើរការជា Desktop App (Electron)
-```bash
-npm run electron:dev
-```
-
-### ៤. បង្កើតកញ្ចប់ដំឡើង Windows (.exe & .zip)
-```bash
-npm run electron:build
-```
-ឯកសារដំឡើងនឹងត្រូវបានបង្កើតឡើងក្នុង folder `release/`៖
-- `release/Khmer Typing Tutor Setup 1.0.0.exe` (Installer)
-- `release/Khmer Typing Tutor-1.0.0-win.zip` (Portable ZIP)
-
----
-
-## 🛠️ បច្ចេកវិទ្យាដែលប្រើប្រាស់ (Tech Stack)
-
-- **Frontend**: React 18, Vite 6, Tailwind CSS 3, Lucide React, Canvas Confetti
-- **Desktop Runtime**: Electron 33, Electron Builder
-- **Khmer Engine**: Custom Deconstruction & Subscript/Ligature Parser for Windows NiDA Layout
-
----
-
-## 📄 អាជ្ញាប័ណ្ណ (License)
-
-គម្រោងនេះបើកទូលាយសម្រាប់សហគមន៍អ្នកសិក្សា និងអ្នកអភិវឌ្ឍន៍ខ្មែរទូទៅ។
-
